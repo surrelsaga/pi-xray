@@ -1,0 +1,7 @@
+{
+  "name": "pi-xray",
+  "private": true,
+  "type": "module",
+  "pi": { "extensions": ["./index.ts"] },
+  "dependencies": { "@sentry/node": "^11.28.0" }
+}
