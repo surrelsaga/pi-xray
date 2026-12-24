@@ -3,6 +3,36 @@
 import * as Sentry from "@sentry/node";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 
+// Sentry kept 200,000 characters per attribute intact (tested Dec 24), so stay well under that.
+const MAX = 100_000, MAX_STR = 20_000;
+
+// Cut the middle of a long string. The end gets most of the room: test counts and errors are there.
+const clip = (s: string, max: number) => {
+  if (s.length <= max) return s;
+  const head = Math.floor(max / 4), tail = max - head;
+  return `${s.slice(0, head)}\n[... ${s.length - max} characters cut by pi-xray ...]\n${s.slice(-tail)}`;
+};
+
+// Always valid JSON: shortens the strings inside, never the JSON text itself.
+export const json = (v: unknown) => {
+  for (let max = MAX_STR; ; max = Math.floor(max / 2)) {
+    const s = JSON.stringify(v, (_, x) => (typeof x === "string" ? clip(x, max) : x)) ?? "null";
+    if (s.length <= MAX || max < 100) return s;
+  }
+};
+
+// Over budget: keep the task (first user message) and the newest messages, drop the oldest in between.
+export const recent = (msgs: any[]) => {
+  const task = msgs.findIndex((m) => m.role === "user");
+  let from = msgs.length, room = MAX - 2 - (task < 0 ? 0 : json(msgs[task]).length + 1);
+  while (from > 0) {
+    if (from - 1 !== task) room -= json(msgs[from - 1]).length + 1;
+    if (room < 0 && from < msgs.length) break; // the newest message always stays
+    from--;
+  }
+  return msgs.filter((_, i) => i === task || i >= from);
+};
+
 export default function (pi: ExtensionAPI) {
   if (!process.env.SENTRY_DSN) return;
   const capture = process.env.PI_XRAY_CAPTURE === "1";
@@ -10,7 +40,6 @@ export default function (pi: ExtensionAPI) {
   let agent: Sentry.Span | undefined, chat: Sentry.Span | undefined;
   const tools = new Map<string, Sentry.Span>();
   const base = (ctx: any) => ({ "gen_ai.agent.name": "pi", "gen_ai.conversation.id": ctx.sessionManager.getSessionId() });
-  const json = (v: unknown) => JSON.stringify(v).slice(0, 4000); // ponytail: hard cut, Sentry trims huge attributes anyway
 
   pi.on("session_start", async () => {
     if (!Sentry.isInitialized())
@@ -31,11 +60,12 @@ export default function (pi: ExtensionAPI) {
 
   pi.on("before_provider_request", (e, ctx) => {
     const model = ctx.model?.id ?? "unknown";
+    // system prompt dropped: identical every call, and Conversations would show it as the user's turn
+    const msgs = ((e.payload as any)?.messages ?? []).filter((m: any) => m.role !== "system"), kept = recent(msgs);
     chat = Sentry.startInactiveSpan({
       name: `chat ${model}`, op: "gen_ai.chat", parentSpan: agent,
       attributes: { ...base(ctx), "gen_ai.operation.name": "chat", "gen_ai.request.model": model, "gen_ai.provider.name": ctx.model?.provider,
-        // system prompt dropped: identical every call, and Conversations would show it as the user's turn
-        ...(capture ? { "gen_ai.input.messages": json((e.payload as any)?.messages?.filter((m: any) => m.role !== "system")) } : {}) },
+        ...(capture ? { "gen_ai.input.messages": json(kept), "pi_xray.input.dropped_messages": msgs.length - kept.length } : {}) },
     });
   });
 
