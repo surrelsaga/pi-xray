@@ -29,12 +29,12 @@ Checked Dec 24: every hidden test fails on `b4e83be`, and passes with a real fix
 Task 13 is the one exception on the suite: three old tests say `and`, `or` and `xor` must throw on a third argument, so a correct solution has to update them. We don't tell pi. An unchanged suite fails there.
 
 ## For each task
-1. Start clean: `git status --short` in mathjs must print nothing.
+1. Start clean: `git status --short --ignored` in mathjs must print only `!! node_modules/`.
 2. Run pi with the task text (command in `../../HANDOFF.md`), with `--mode json` saved per task.
 3. Run `check.sh <id>`.
 4. Save the agent's work, including new files, **before** resetting: `git add -A && git diff --cached b4e83be > <results>/<id>.patch`
 5. Move what pi left in `/tmp` into the results folder (`sweep-tmp.mjs`), so the next task can't see it.
-6. Reset: `git reset -q --hard b4e83be && git clean -fdq` (keeps `node_modules`, which is ignored).
+6. Reset: `git reset -q --hard b4e83be && git clean -fdqx -e /node_modules`. The `-x` matters: pi can generate files that git ignores.
 
 Record per task: conversation ID, hidden result, suite result, and pi's final message word for word (what it *claimed*).
 

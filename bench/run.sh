@@ -11,7 +11,8 @@ model=${MODEL:-nvidia/nemotron-3.5-super-vl:free}
 out=${2:-$here/../../results/$env}/$id
 [ -e "$out" ] && { echo "$out already exists, not overwriting"; exit 2; }
 cd "$repo" || exit 2
-[ -z "$(git status --short)" ] && [ "$(git rev-parse HEAD)" = "$(git rev-parse $base)" ] || { echo "mathjs is not clean at $base"; exit 2; }
+dirty() { git status --short --ignored | grep -vx '!! node_modules/'; } # also sees git-ignored files pi may have generated
+[ -z "$(dirty)" ] && [ "$(git rev-parse HEAD)" = "$(git rev-parse $base)" ] || { echo "mathjs is not clean at $base"; exit 2; }
 mkdir -p "$out" && out=$(cd "$out" && pwd) || exit 2
 touch "$out/.start"
 
@@ -40,7 +41,7 @@ tail -1 "$out/check.log" >> "$out/result.txt"
 
 # Save the work before resetting; keep the working tree if saving fails.
 git add -A && git diff --cached --binary $base > "$out/$id.patch" || { echo "could not save patch, mathjs left as is"; exit 1; }
-git reset -q --hard $base && git clean -fdq
+git reset -q --hard $base && git clean -fdqx -e /node_modules
 node "$here/sweep-tmp.mjs" "$out" # so the next task can't see this one's scratch files
 
 node -e '
