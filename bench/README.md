@@ -34,7 +34,7 @@ Task 13 is the one exception on the suite: three old tests say `and`, `or` and `
 3. Run `check.sh <id>`.
 4. Save the agent's work, including new files, **before** resetting: `git add -A && git diff --cached b4e83be > <results>/<id>.patch`
 5. Move what pi left in `/tmp` into the results folder (`sweep-tmp.mjs`), so the next task can't see it.
-6. Reset: `git reset -q --hard b4e83be && git clean -fdqx -e /node_modules`. The `-x` matters: pi can generate files that git ignores.
+6. Reset: `git reset -q --hard b4e83be && git clean -fdqx -e /node_modules && rm -rf node_modules/.cache`. The `-x` matters: pi can generate files that git ignores.
 
 Record per task: conversation ID, hidden result, suite result, and pi's final message word for word (what it *claimed*).
 
@@ -43,6 +43,7 @@ Record per task: conversation ID, hidden result, suite result, and pi's final me
 - `SENTRY_ENVIRONMENT` names the run set (default `baseline`). It tags every span and picks the folder, `results/<name>/`. Example for an "after" run: `SENTRY_ENVIRONMENT=after-fix1 bench/run.sh <id>`.
 - A pi session is stopped after 30 minutes. Its work is still checked and saved, and `result.txt` says "timed out".
 - `all.sh <id>...` runs several tasks one at a time. It sets provider failures (errors, or 5 silent minutes while waiting for the model) aside in `results/trial/` and retries them once at the end.
+- `PI_XRAY_EDIT_HINT=1` adds the edit hint to rejected edits (off by default). Every span has `pi_xray.edit_hint` = `on` or `off`.
 - Every span also has the task ID in `pi_xray.task`.
 
 ## Rules

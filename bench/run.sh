@@ -42,6 +42,7 @@ tail -1 "$out/check.log" >> "$out/result.txt"
 # Save the work before resetting; keep the working tree if saving fails.
 git add -A && git diff --cached --binary $base > "$out/$id.patch" || { echo "could not save patch, mathjs left as is"; exit 1; }
 git reset -q --hard $base && git clean -fdqx -e /node_modules
+rm -rf node_modules/.cache # Babel cache that pi's own commands can fill
 node "$here/sweep-tmp.mjs" "$out" # so the next task can't see this one's scratch files
 
 node -e '
