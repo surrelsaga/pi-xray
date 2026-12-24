@@ -1,6 +1,7 @@
 # Bench: 15 mathjs tasks
 
-- Workload: `sentry-challenge/mathjs`, v15.3.0, commit `b4e83be`
+- Workload: `/Users/Shared/pi-bench/mathjs`, v15.3.0, commit `b4e83be`. A neutral path, because pi types absolute paths into the traces.
+- `run.sh <id>`: does everything under "For each task" for one task.
 - `tasks/<id>.md`: the prompt. Give pi this text and nothing else.
 - `hidden/<id>.test.mjs`: the answer key. pi must never see it.
 - `check.sh <id>`: runs the hidden test and mathjs's own unit tests (about 11 s). `VERBOSE=1` prints the details.
@@ -32,7 +33,8 @@ Task 13 is the one exception on the suite: three old tests say `and`, `or` and `
 2. Run pi with the task text (command in `../../HANDOFF.md`), with `--mode json` saved per task.
 3. Run `check.sh <id>`.
 4. Save the agent's work, including new files, **before** resetting: `git add -A && git diff --cached b4e83be > <results>/<id>.patch`
-5. Reset: `git reset -q --hard b4e83be && git clean -fdq` (keeps `node_modules`, which is ignored).
+5. Move what pi left in `/tmp` into the results folder (`sweep-tmp.mjs`), so the next task can't see it.
+6. Reset: `git reset -q --hard b4e83be && git clean -fdq` (keeps `node_modules`, which is ignored).
 
 Record per task: conversation ID, hidden result, suite result, and pi's final message word for word (what it *claimed*).
 

@@ -2,7 +2,7 @@
 # Usage: bench/run.sh <task-id> [results-dir]
 # One traced pi session on one task: run pi, check, save the patch, reset mathjs.
 here=$(cd "$(dirname "$0")" && pwd)
-id=$1; repo=$here/../../mathjs; base=b4e83be
+id=$1; repo=${MATHJS:-/Users/Shared/pi-bench/mathjs}; base=b4e83be # neutral path: pi types it, so it ends up in the traces
 model=${MODEL:-nvidia/nemotron-3.5-super-vl:free}
 [ -f "$here/tasks/$id.md" ] || { echo "unknown task: $id"; exit 2; }
 out=${2:-$here/../../results/baseline}/$id
@@ -10,6 +10,7 @@ out=${2:-$here/../../results/baseline}/$id
 cd "$repo" || exit 2
 [ -z "$(git status --short)" ] && [ "$(git rev-parse HEAD)" = "$(git rev-parse $base)" ] || { echo "mathjs is not clean at $base"; exit 2; }
 mkdir -p "$out" && out=$(cd "$out" && pwd) || exit 2
+touch "$out/.start"
 
 ( set -a; . "$here/../.env"; set +a
   PI_XRAY_CAPTURE=1 exec pi -p --mode json --provider openrouter --model "$model" \
@@ -22,6 +23,7 @@ tail -1 "$out/check.log" >> "$out/result.txt"
 # Save the work before resetting; keep the working tree if saving fails.
 git add -A && git diff --cached --binary $base > "$out/$id.patch" || { echo "could not save patch, mathjs left as is"; exit 1; }
 git reset -q --hard $base && git clean -fdq
+node "$here/sweep-tmp.mjs" "$out" # so the next task can't see this one's scratch files
 
 node -e '
 const ev = require("fs").readFileSync(process.argv[1], "utf8").split("\n").filter(Boolean).map(l => JSON.parse(l))
