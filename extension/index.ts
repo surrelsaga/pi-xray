@@ -1,6 +1,8 @@
 // pi-xray: trace pi sessions into Sentry as gen_ai.* spans.
 // Run with SENTRY_DSN set. PI_XRAY_CAPTURE=1 also sends prompts, outputs and tool results (demo repo only).
+import { readFile } from "node:fs/promises";
 import { userInfo } from "node:os";
+import { resolve } from "node:path";
 import * as Sentry from "@sentry/node";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 
@@ -38,13 +40,93 @@ export const recent = (msgs: any[]) => {
   return msgs.filter((_, i) => i === task || i >= from);
 };
 
+// --- Edit hint: say where a rejected edit really differs, instead of only "must match exactly" ---
+// Same idea as pi PR #6520, pi-edit-fuzzy, edit-o-matic and Aider; own code. It only explains, it never applies a guess.
+
+// pi already tolerates these differences when matching, so they are never the cause.
+const norm = (line: string) => line.normalize("NFKC").trimEnd()
+  .replace(/[\u2018-\u201B]/g, "'").replace(/[\u201C-\u201F]/g, '"').replace(/[\u2010-\u2015\u2212]/g, "-");
+const toLines = (text: string) => text.replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n").split("\n").map(norm);
+
+// 0..1, by shared letter pairs.
+const similar = (a: string, b: string) => {
+  if (a === b) return 1;
+  const pairs = new Map<string, number>();
+  for (let i = 0; i < a.length - 1; i++) pairs.set(a.slice(i, i + 2), (pairs.get(a.slice(i, i + 2)) ?? 0) + 1);
+  let shared = 0;
+  for (let i = 0; i < b.length - 1; i++) {
+    const n = pairs.get(b.slice(i, i + 2)) ?? 0;
+    if (n > 0) shared++, pairs.set(b.slice(i, i + 2), n - 1);
+  }
+  return (2 * shared) / Math.max(1, a.length + b.length - 2);
+};
+
+export const editHint = (content: string, oldText: string): string | undefined => {
+  const file = toLines(content), sent = toLines(oldText);
+  if (file.join("\n").includes(sent.join("\n"))) return; // pi can find this one, the problem is elsewhere
+  // oldText may start and end in the middle of a line, so its first and last line only have to match partly.
+  const last = sent.length - 1;
+  const inFile = (at: number, i: number) => {
+    const line = file[at + i];
+    if (line === undefined) return;
+    if (i === 0 && line.endsWith(sent[0])) return sent[0];
+    if (i === last && line.startsWith(sent[last])) return sent[last];
+    return line;
+  };
+  const matching = (at: number) => { let i = 0; while (i <= last && inFile(at, i) === sent[i]) i++; return i; };
+
+  // ponytail: compares every position, fine for source files; prefilter by a rare line if files get huge.
+  const size = sent.reduce((n, l) => n + l.trim().length, 0) || 1;
+  let at = 0, best = -1;
+  for (let i = 0; i < file.length; i++) {
+    const score = sent.reduce((n, l, k) => n + l.trim().length * similar(l.trim(), inFile(i, k)?.trim() ?? ""), 0) / size;
+    if (score > best) best = score, at = i;
+  }
+  const bare = (s: string) => s.replace(/\s+/g, "");
+  let left = bare(file.join("")).indexOf(bare(sent.join("")));
+  const spacing = left >= 0;
+  // Close enough? Compare with the lines around the match, so that a missing or extra line doesn't count against it.
+  const around = file.slice(Math.max(0, at - last), at + 2 * last + 1).map((l) => l.trim());
+  const close = sent.reduce((n, l) => n + l.trim().length * Math.max(...around.map((f) => similar(l.trim(), f))), 0) / size;
+  if (close < 0.6 && !spacing) return "This text is not in the file, and nothing close to it was found. Read the file again before editing.";
+  if (spacing) {
+    // Same text, other indentation or line breaks: go to where it starts.
+    for (at = 0; bare(file[at]).length <= left; at++) left -= bare(file[at]).length;
+  } else {
+    // A missing or extra line shifts everything after it: prefer a nearby start where the first lines match.
+    for (let i = Math.max(0, at - last), end = Math.min(file.length - 1, at + last); i <= end; i++) if (matching(i) > matching(at)) at = i;
+  }
+  const i = matching(at), there = inFile(at, i);
+  const from = Math.max(0, [...sent[i]].findIndex((c, k) => c !== there?.[k]) - 150); // long lines: show the part around the difference
+  const show = (s: string) => { if (!s) return "(blank line)"; const t = (from ? "…" : "") + s.slice(from, from + 300) + (s.length > from + 300 ? "…" : ""); return spacing ? t.replace(/ /g, "·").replace(/\t/g, "→") : t; };
+  const cause = spacing ? "Only whitespace or line breaks differ (shown as · and →)."
+    : there !== undefined && bare(sent[i]) === bare(there) ? "This line differs only in whitespace, but a later one differs in visible characters."
+    : "The difference is in visible characters, not whitespace.";
+  return [
+    `Closest match starts at line ${at + 1}. First line that differs is line ${at + i + 1}:`,
+    `sent: ${show(sent[i])}`, // labels of equal length, so the indentation can be compared
+    `file: ${there === undefined ? "(end of file)" : show(there)}`,
+    cause,
+  ].join("\n");
+};
+
 export default function (pi: ExtensionAPI) {
+  const hint = process.env.PI_XRAY_EDIT_HINT === "1"; // off by default
+  if (hint) pi.on("tool_result", async (e, ctx) => {
+    const text = e.content.map((c) => (c.type === "text" ? c.text : "")).join("");
+    if (e.toolName !== "edit" || !e.isError || !text.includes("must match exactly")) return;
+    const { path, edits } = e.input as any, failed = edits?.[+(text.match(/edits\[(\d+)\]/)?.[1] ?? 0)];
+    const file = await readFile(resolve(ctx.cwd, path), "utf8").catch(() => undefined);
+    const more = file !== undefined && failed && editHint(file, failed.oldText);
+    if (more) return { content: [...e.content, { type: "text" as const, text: more }] }; // error text and flag stay as they are
+  });
+
   if (!process.env.SENTRY_DSN) return;
   const capture = process.env.PI_XRAY_CAPTURE === "1";
   let prices: Record<string, any> = {};
   let agent: Sentry.Span | undefined, chat: Sentry.Span | undefined;
   const tools = new Map<string, Sentry.Span>();
-  const base = (ctx: any) => ({ "gen_ai.agent.name": "pi", "gen_ai.conversation.id": ctx.sessionManager.getSessionId(),
+  const base = (ctx: any) => ({ "gen_ai.agent.name": "pi", "gen_ai.conversation.id": ctx.sessionManager.getSessionId(), "pi_xray.edit_hint": hint ? "on" : "off",
     ...(process.env.PI_XRAY_TASK ? { "pi_xray.task": process.env.PI_XRAY_TASK } : {}) });
 
   pi.on("session_start", async () => {
