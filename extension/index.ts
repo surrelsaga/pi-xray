@@ -1,10 +1,15 @@
 // pi-xray: trace pi sessions into Sentry as gen_ai.* spans.
 // Run with SENTRY_DSN set. PI_XRAY_CAPTURE=1 also sends prompts, outputs and tool results (demo repo only).
+import { userInfo } from "node:os";
 import * as Sentry from "@sentry/node";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 
 // Sentry kept 200,000 characters per attribute intact (tested Dec 24), so stay well under that.
 const MAX = 100_000, MAX_STR = 20_000;
+
+// `ls -la`, home paths and stack traces carry the OS username. Hide it from Sentry (pi still sees it).
+const me = new RegExp(userInfo().username.replace(/[^\w]/g, "\\$&"), "gi");
+export const scrub = (s: string) => s.replace(me, "user");
 
 // Cut the middle of a long string. The end gets most of the room: test counts and errors are there.
 const clip = (s: string, max: number) => {
@@ -16,7 +21,7 @@ const clip = (s: string, max: number) => {
 // Always valid JSON: shortens the strings inside, never the JSON text itself.
 export const json = (v: unknown) => {
   for (let max = MAX_STR; ; max = Math.floor(max / 2)) {
-    const s = JSON.stringify(v, (_, x) => (typeof x === "string" ? clip(x, max) : x)) ?? "null";
+    const s = JSON.stringify(v, (_, x) => (typeof x === "string" ? clip(scrub(x), max) : x)) ?? "null";
     if (s.length <= MAX || max < 100) return s;
   }
 };
@@ -87,7 +92,7 @@ export default function (pi: ExtensionAPI) {
       "gen_ai.cost.total_tokens": u.cost?.total || shadow, // real cost if pi has one, else shadow cost
       ...(capture ? { "gen_ai.output.messages": json([{ role: "assistant", content: m.content }]) } : {}),
     });
-    if (m.stopReason === "error") chat.setStatus({ code: 2, message: String(m.errorMessage).slice(0, 200) });
+    if (m.stopReason === "error") chat.setStatus({ code: 2, message: scrub(String(m.errorMessage)).slice(0, 200) });
     chat.end();
     chat = undefined;
   });
