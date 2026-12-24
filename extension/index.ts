@@ -44,7 +44,8 @@ export default function (pi: ExtensionAPI) {
   let prices: Record<string, any> = {};
   let agent: Sentry.Span | undefined, chat: Sentry.Span | undefined;
   const tools = new Map<string, Sentry.Span>();
-  const base = (ctx: any) => ({ "gen_ai.agent.name": "pi", "gen_ai.conversation.id": ctx.sessionManager.getSessionId() });
+  const base = (ctx: any) => ({ "gen_ai.agent.name": "pi", "gen_ai.conversation.id": ctx.sessionManager.getSessionId(),
+    ...(process.env.PI_XRAY_TASK ? { "pi_xray.task": process.env.PI_XRAY_TASK } : {}) });
 
   pi.on("session_start", async () => {
     if (!Sentry.isInitialized())
@@ -118,5 +119,5 @@ export default function (pi: ExtensionAPI) {
     agent = undefined;
     await Sentry.flush(5000);
   });
-  pi.on("session_shutdown", async () => { await Sentry.flush(5000); });
+  pi.on("session_shutdown", async () => { agent?.end(); await Sentry.flush(5000); }); // agent still open = stopped mid-task
 }

@@ -38,6 +38,13 @@ Task 13 is the one exception on the suite: three old tests say `and`, `or` and `
 
 Record per task: conversation ID, hidden result, suite result, and pi's final message word for word (what it *claimed*).
 
+## Setup, the same for every run
+- pi runs with `--no-skills --no-extensions --no-prompt-templates --no-context-files`, so results don't depend on what is installed on this machine. Our own extension still loads through `-e`.
+- `SENTRY_ENVIRONMENT` names the run set (default `baseline`). It tags every span and picks the folder, `results/<name>/`. Example for an "after" run: `SENTRY_ENVIRONMENT=after-fix1 bench/run.sh <id>`.
+- A pi session is stopped after 30 minutes. Its work is still checked and saved, and `result.txt` says "timed out".
+- `all.sh <id>...` runs several tasks one at a time. It sets provider failures (errors, or 5 silent minutes while waiting for the model) aside in `results/trial/` and retries them once at the end.
+- Every span also has the task ID in `pi_xray.task`.
+
 ## Rules
 - Same model and same prompts for every run. Don't edit a task once the baseline has started.
 - Run tasks one at a time: they share one mathjs folder.

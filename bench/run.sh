@@ -1,11 +1,14 @@
 #!/bin/bash
 # Usage: bench/run.sh <task-id> [results-dir]
+# SENTRY_ENVIRONMENT names the run set (default: baseline). It tags the traces and picks the results folder.
 # One traced pi session on one task: run pi, check, save the patch, reset mathjs.
 here=$(cd "$(dirname "$0")" && pwd)
 id=$1; repo=${MATHJS:-/Users/Shared/pi-bench/mathjs}; base=b4e83be # neutral path: pi types it, so it ends up in the traces
+limit=${LIMIT:-1800} stall=${STALL:-300} # seconds: whole pi session / silence while waiting for the model
+env=${SENTRY_ENVIRONMENT:-baseline}
 model=${MODEL:-nvidia/nemotron-3.5-super-vl:free}
 [ -f "$here/tasks/$id.md" ] || { echo "unknown task: $id"; exit 2; }
-out=${2:-$here/../../results/baseline}/$id
+out=${2:-$here/../../results/$env}/$id
 [ -e "$out" ] && { echo "$out already exists, not overwriting"; exit 2; }
 cd "$repo" || exit 2
 [ -z "$(git status --short)" ] && [ "$(git rev-parse HEAD)" = "$(git rev-parse $base)" ] || { echo "mathjs is not clean at $base"; exit 2; }
@@ -13,9 +16,24 @@ mkdir -p "$out" && out=$(cd "$out" && pwd) || exit 2
 touch "$out/.start"
 
 ( set -a; . "$here/../.env"; set +a
-  PI_XRAY_CAPTURE=1 exec pi -p --mode json --provider openrouter --model "$model" \
-    -e "$here/../extension/index.ts" "$(cat "$here/tasks/$id.md")" </dev/null >"$out/run.jsonl" 2>"$out/stderr.log" )
-echo "pi exit=$?" > "$out/result.txt"
+  SENTRY_ENVIRONMENT=$env PI_XRAY_TASK=$id PI_XRAY_CAPTURE=1 exec pi -p --mode json --provider openrouter --model "$model" \
+    --no-skills --no-extensions --no-prompt-templates --no-context-files \
+    -e "$here/../extension/index.ts" "$(cat "$here/tasks/$id.md")" </dev/null >"$out/run.jsonl" 2>"$out/stderr.log" ) & pid=$!
+start=$SECONDS; late=
+while kill -0 $pid 2>/dev/null; do
+  [ $((SECONDS - start)) -ge $limit ] && late=" (timed out after ${limit}s)"
+  # Silent, and no tool running: the provider stopped answering. Not pi being slow.
+  [ -z "$late" ] && [ $(($(date +%s) - $(stat -f %m "$out/run.jsonl"))) -ge $stall ] &&
+    [ $(grep -c '^{"type":"tool_execution_start"' "$out/run.jsonl") = $(grep -c '^{"type":"tool_execution_end"' "$out/run.jsonl") ] &&
+    late=" (provider stalled for ${stall}s)"
+  if [ -n "$late" ]; then
+    kill -TERM $pid; for _ in 1 2 3 4 5 6 7 8 9 10; do kill -0 $pid 2>/dev/null || break; sleep 1; done
+    kill -KILL $pid 2>/dev/null
+    break
+  fi
+  sleep 1
+done
+wait $pid; echo "pi exit=$?$late" > "$out/result.txt"
 
 VERBOSE=1 "$here/check.sh" "$id" "$repo" > "$out/check.log" 2>&1
 tail -1 "$out/check.log" >> "$out/result.txt"
