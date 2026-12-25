@@ -17,7 +17,7 @@ mkdir -p "$out" && out=$(cd "$out" && pwd) || exit 2
 touch "$out/.start"
 
 ( set -a; . "$here/../.env"; set +a
-  SENTRY_ENVIRONMENT=$env TRACE_LABEL=$id TRACE_CONTENT=1 exec pi -p --mode json --provider openrouter --model "$model" \
+  SENTRY_ENVIRONMENT=$env TRACE_LABEL=$id TRACE_CONTENT=1 exec pi -p --mode json --provider openrouter --model "$model" ${AGENT_DIR:+--agent-dir "$AGENT_DIR"} \
     --no-skills --no-extensions --no-prompt-templates --no-context-files \
     -e "$here/../extension/index.ts" -e "$here/../extension/clean-env.ts" "$(cat "$here/tasks/$id.md")" </dev/null >"$out/run.jsonl" 2>"$out/stderr.log" ) & pid=$!
 start=$SECONDS; late=
@@ -42,6 +42,7 @@ tail -1 "$out/check.log" >> "$out/result.txt"
 # Save the work before resetting; keep the working tree if saving fails.
 git add -A && git diff --cached --binary $base > "$out/$id.patch" || { echo "could not save patch, mathjs left as is"; exit 1; }
 git reset -q --hard $base && git clean -fdqx -e /node_modules
+git prune --expire=now # `git add` above stored this run's fix in .git
 rm -rf node_modules/.cache # Babel cache that pi's own commands can fill
 node "$here/sweep-tmp.mjs" "$out" # so the next task can't see this one's scratch files
 

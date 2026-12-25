@@ -41,7 +41,8 @@ Record per task: conversation ID, hidden result, suite result, and pi's final me
 ## Setup, the same for every run
 - pi runs with `--no-skills --no-extensions --no-prompt-templates --no-context-files`, so results don't depend on what is installed on this machine. Our own extension still loads through `-e`.
 - `SENTRY_ENVIRONMENT` names the run set (default `baseline`). It tags every span and picks the folder, `results/<name>/`. Example for an "after" run: `SENTRY_ENVIRONMENT=after-fix1 bench/run.sh <id>`.
-- A pi session is stopped after 30 minutes. Its work is still checked and saved, and `result.txt` says "timed out".
+- `MODEL` and `AGENT_DIR` pick another model and pi config folder, for example one that pins a single OpenRouter provider.
+- A pi session is stopped after 30 minutes (`LIMIT`, in seconds). Its work is still checked and saved, and `result.txt` says "timed out".
 - `all.sh <id>...` runs several tasks one at a time. It sets provider failures (errors, or 5 silent minutes while waiting for the model) aside in `results/trial/` and retries them once at the end.
 - `EDIT_HINT=1` adds the edit hint to rejected edits (off by default). Every span has `pi_xray.edit_hint` = `on` or `off`.
 - `SHELL_PIPEFAIL=1` makes pi's shell report a failure anywhere in a pipe, so `npm test | tail` fails when the tests fail (off by default, `pi_xray.pipefail`).
