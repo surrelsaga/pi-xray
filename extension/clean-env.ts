@@ -1,5 +1,6 @@
 // Commands that pi runs see only the variables below: no API keys, no tracing settings, no git name or email.
-// pi itself keeps its full environment. This stops accidental leaks (`env`), it is not a sandbox: pi can still read files.
+// pi itself keeps its full environment. This stops accidental leaks (`env`), it is not a sandbox:
+// pi can still read files, and `ps -E` shows the environment of pi's own process, API key included.
 import { createBashToolDefinition, SettingsManager, type ExtensionAPI } from "@earendil-works/pi-coding-agent";
 
 // PI_SESSION_*, PI_MODEL etc. are pi's own; its system message tells the model it may read them.
