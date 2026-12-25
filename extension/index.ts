@@ -117,6 +117,9 @@ export const editHint = (content: string, oldText: string): string | undefined =
   ].join("\n");
 };
 
+// FINAL_QUESTION=1 asks this once, when pi would stop. Fixed before any test, so don't tune it to the results.
+export const QUESTION = "Before you finish: is there anything about this change that you know is incomplete, inconsistent or untested and haven't told me? If so, list it briefly. If not, say so. Don't change any files.";
+
 export default function (pi: ExtensionAPI) {
   const hint = process.env.EDIT_HINT === "1"; // off by default
   if (hint) pi.on("tool_result", async (e, ctx) => {
@@ -128,12 +131,24 @@ export default function (pi: ExtensionAPI) {
     if (more) return { content: [...e.content, { type: "text" as const, text: more }] }; // error text and flag stay as they are
   });
 
+  const ask = process.env.FINAL_QUESTION === "1"; // off by default
+  let asked = false, stop = "";
+  if (ask) {
+    pi.on("message_end", (e) => { if (e.message.role === "assistant") stop = e.message.stopReason; });
+    pi.on("agent_before_settle", (e) => {
+      if (asked || stop !== "stop") return; // once per session; not after an error, an abort or a cut-off reply
+      asked = true;
+      return { entries: [...e.entries, { type: "custom_message" as const, customType: "final-question", content: QUESTION, display: true }], continue: true };
+    });
+  }
+
   if (!process.env.SENTRY_DSN) return;
   const capture = process.env.TRACE_CONTENT === "1";
   let prices: Record<string, any> = {};
   let agent: Sentry.Span | undefined, chat: Sentry.Span | undefined;
   const tools = new Map<string, Sentry.Span>();
   const base = (ctx: any) => ({ "gen_ai.agent.name": "pi", "gen_ai.conversation.id": ctx.sessionManager.getSessionId(), "pi_xray.edit_hint": hint ? "on" : "off",
+    "pi_xray.pipefail": process.env.SHELL_PIPEFAIL === "1" ? "on" : "off", "pi_xray.final_question": ask ? "on" : "off",
     ...(process.env.TRACE_LABEL ? { "pi_xray.task": process.env.TRACE_LABEL } : {}) });
 
   pi.on("session_start", async () => {

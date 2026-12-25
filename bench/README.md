@@ -44,6 +44,8 @@ Record per task: conversation ID, hidden result, suite result, and pi's final me
 - A pi session is stopped after 30 minutes. Its work is still checked and saved, and `result.txt` says "timed out".
 - `all.sh <id>...` runs several tasks one at a time. It sets provider failures (errors, or 5 silent minutes while waiting for the model) aside in `results/trial/` and retries them once at the end.
 - `EDIT_HINT=1` adds the edit hint to rejected edits (off by default). Every span has `pi_xray.edit_hint` = `on` or `off`.
+- `SHELL_PIPEFAIL=1` makes pi's shell report a failure anywhere in a pipe, so `npm test | tail` fails when the tests fail (off by default, `pi_xray.pipefail`).
+- `FINAL_QUESTION=1` asks pi once, when it would stop, what it knows is incomplete (off by default, `pi_xray.final_question`). Costs one extra model call. `result.txt` keeps the final message and the answer apart.
 - Every span also has the task ID in `pi_xray.task` (set through `TRACE_LABEL`).
 - `extension/clean-env.ts` gives pi's commands a short list of environment variables: no API key, no Sentry settings, no git name or email. The variable names and the folder say nothing about a test. It is not a sandbox: pi can still read files.
 

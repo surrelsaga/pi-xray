@@ -15,9 +15,11 @@ export const cleanEnv = (env: NodeJS.ProcessEnv): NodeJS.ProcessEnv => ({
 
 export default function (pi: ExtensionAPI) {
   const cwd = process.cwd(), settings = SettingsManager.create(cwd);
+  // SHELL_PIPEFAIL=1: `npm test | tail` fails when the tests fail, not only when `tail` does. Off by default.
+  const prefix = [settings.getShellCommandPrefix(), process.env.SHELL_PIPEFAIL === "1" && "set -o pipefail"].filter(Boolean).join("\n");
   // Same definition as pi's built-in bash, so the model reads the same description and rules.
   pi.registerTool(createBashToolDefinition(cwd, {
-    shellPath: settings.getShellPath(), commandPrefix: settings.getShellCommandPrefix(),
+    shellPath: settings.getShellPath(), commandPrefix: prefix || undefined,
     spawnHook: (c) => ({ ...c, env: cleanEnv(c.env) }),
   }));
 }
