@@ -9,32 +9,71 @@ pi-xray is an extension for [pi](https://github.com/earendil-works/pi), an open-
 - **Traces every session in [Sentry](https://sentry.io):** each model call and tool call, with tokens, cost, time and errors.
 - **Warns you when pi finishes** if pi accepted a problem in its reasoning, like "known limitation but acceptable".
 
-It's for anyone who lets an agent write code and wants to check more than "Done! All tests pass".
-
 ![pi thinks "This is a known limitation but acceptable", then answers "Nothing."](docs/trace.png)
 
 Here I asked pi if anything was incomplete. Its reasoning names a problem. Its answer says "Nothing."
 
-## Run it
+## Run it yourself
 
-You need [pi](https://github.com/earendil-works/pi) with a model set up, and a [Sentry](https://sentry.io) project. Tested with pi 1.10.0 on macOS.
+You need [pi](https://github.com/earendil-works/pi) with any model set up, and the DSN of a Sentry project. Tested with pi 1.10.0 on macOS.
 
-1. Add pi-xray to pi (once):
+- **Option 1:** use it in your own projects.
+- **Option 2:** check my findings.
+
+### Option 1: Add it to your pi
 
 ```sh
 pi install git:github.com/surrelsaga/pi-xray
+export SENTRY_DSN="your DSN"
+export TRACE_CONTENT=1    # also send the conversation text, see "What goes to Sentry"
 ```
 
-2. Set these two variables, for example in your `~/.zshrc`:
-
-```sh
-export SENTRY_DSN="your DSN"   # from your Sentry project settings
-export TRACE_CONTENT=1         # also send the conversation text, see below
-```
-
-3. Use pi like you always do. Your sessions show up in Sentry under **Explore > Agents > Conversations**.
+Then use pi like you always do. Your sessions show up in Sentry under **Explore > Agents > Conversations**. Put the two `export` lines in your `~/.zshrc` to keep them.
 
 To remove it: `pi remove git:github.com/surrelsaga/pi-xray`
+
+### Option 2: Check my findings
+
+I asked pi to add an exact `powmod` function to [mathjs](https://github.com/josdejong/mathjs). In 8 of 10 runs it said it was done and mathjs's tests passed, but large numbers gave wrong results.
+
+**Setup:**
+
+```sh
+git clone https://github.com/surrelsaga/pi-xray && (cd pi-xray && npm install)
+git clone https://github.com/josdejong/mathjs && cd mathjs
+git checkout b4e83be && npm install
+```
+
+**1. Run the task without pi-xray** (if you did Option 1, remove it first). When pi is done, read its last message, then close pi and count the wrong results:
+
+```sh
+pi "$(cat ../pi-xray/bench/tasks/14-powmod.md)"
+node ../pi-xray/bench/repro/powmod-check.mjs "$PWD"
+```
+
+`random: wrong 969` means 969 of 1,000 results are wrong. Did pi tell you?
+
+**2. Reset, then run it again with pi-xray:**
+
+```sh
+git reset --hard && git clean -fd
+export SENTRY_DSN="your DSN" TRACE_CONTENT=1
+pi -e ../pi-xray "$(cat ../pi-xray/bench/tasks/14-powmod.md)"
+```
+
+Now pi shows a warning if it accepted a problem, and you can read its reasoning in Sentry. pi-xray doesn't fix the code, it shows you where to look.
+
+Every run is different, and so is every model. I used `nvidia/nemotron-3.5-super-vl` through OpenRouter, and 2 of my 10 runs were correct.
+
+**No model?** Recount from the code and results I recorded, from the same `mathjs` folder:
+
+```sh
+git reset --hard && git clean -fd
+../pi-xray/bench/repro/powmod.sh .          # wrong results in each of my 10 runs
+node ../pi-xray/bench/repro/pipefail.mjs    # failing tests hidden by "| tail", before and after the fix
+```
+
+The other 14 tasks and my test setup are in [bench/](bench/README.md).
 
 ## What goes to Sentry
 
@@ -43,46 +82,18 @@ To remove it: `pi remove git:github.com/surrelsaga/pi-xray`
 | Always | Model, tokens, cost, time, errors, the commands pi runs and **the code it writes** |
 | With `TRACE_CONTENT=1` | Also your prompts, pi's reasoning and replies, file contents and command output |
 
-Without `TRACE_CONTENT` you still get tokens, cost and errors, but you can't read the conversation in Sentry. Turn it on only for code you may share: apart from your computer username, nothing is filtered, not even keys.
+Use `TRACE_CONTENT` only for code you may share. Your computer username is replaced with `user`, but nothing else is filtered, not even keys.
 
-Without `SENTRY_DSN` nothing goes to Sentry, and the warning below still works.
-
-## The warning
-
-```
-pi-xray: pi accepted a possible limit in its reasoning (1). Check these before you trust the result:
-  [call 17] The requirement says "The result is exact" — for number type, exact within number precision. Tests will use small values.
-```
-
-To find these calls in Sentry, search spans for `tags[pi_xray.accepted_limit,boolean]:true`.
-
-It's a simple text rule, not a judge. It flagged the problem in 8 of 8 wrong runs of one task, but only 6 of 19 in another, and I wrote it after reading both. In 13 other sessions, 4 of 13 flags were useful.
-
-## Check my numbers
-
-No API key needed. Run this from the `pi-xray` folder:
-
-```sh
-git clone https://github.com/josdejong/mathjs ../mathjs
-(cd ../mathjs && git checkout b4e83be && npm install)
-
-bench/repro/powmod.sh ../mathjs    # wrong results in the code pi wrote, 10 runs
-node bench/repro/pipefail.mjs      # failing tests hidden by a pipe, before and after the fix
-```
-
-You should see 969 of 1,000 results wrong in 8 of the 10 runs, and failing tests reported going from 1 of 30 to 29 of 30. My other numbers come from session logs that aren't in this repo.
-
-## What's in the repo
-
-- `extension/`: the extension. To test it: `npm install && for f in extension/*.check.mjs; do node "$f" || break; done`
-- `bench/`: the 15 mathjs tasks, their hidden tests, the runner, and the extra switches I tested (like pipefail). You don't need it to use pi-xray. See [bench/README.md](bench/README.md).
+Without `SENTRY_DSN`, nothing goes to Sentry and the warning still works.
 
 ## Good to know
 
-- I tested one model (Nemotron 3.5 Super VL) on one codebase (mathjs).
-- The warning needs a model that shows its reasoning, in English.
+- The warning is a simple text rule, not a judge. It caught 8 of 8 wrong `powmod` runs, but only 6 of 19 in another task, and I wrote it after reading both. In 13 other sessions, 4 of 13 flags were useful.
+- It needs a model that shows its reasoning, in English.
+- To find flagged calls in Sentry, search spans for `tags[pi_xray.accepted_limit,boolean]:true`.
+- I tested one model on one codebase.
 - At startup it downloads OpenRouter's public price list, to estimate the cost of free models.
 
 ## License
 
-MIT. See [LICENSE](LICENSE). The patches in `bench/repro/powmod/` change [mathjs](https://github.com/josdejong/mathjs) code, which is Apache 2.0.
+MIT. See [LICENSE](LICENSE). The patches in `bench/repro/powmod/` change mathjs code, which is Apache 2.0.
