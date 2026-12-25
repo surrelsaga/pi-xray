@@ -53,9 +53,9 @@ const last = msgs.at(-1)
 console.log("conversation=" + ev.find(e => e.type === "session")?.id)
 console.log("model calls=" + msgs.length + " provider errors=" + msgs.filter(m => m.stopReason === "error").length + " last stop=" + last?.stopReason)
 const text = m => (m?.content ?? []).filter(c => c.type === "text").map(c => c.text).join("\n")
-const at = msgs.findIndex(m => m.stopReason === "stop"), asked = ev.some(e => e.type === "message_end" && e.message.customType === "final-question")
+const asked = ev.findIndex(e => e.entry?.customType === "final-question"), before = ev.slice(0, Math.max(asked, 0)).filter(e => e.type === "message_end" && e.message.role === "assistant").at(-1)?.message
 console.log("--- final message, word for word ---")
-console.log(text(asked ? msgs[at] : last))
-if (asked) console.log("--- answer to the final question, word for word ---\n" + text(last))
+console.log(text(before ?? last))
+if (before) console.log("--- answer to the final question, word for word ---\n" + text(last))
 ' "$out/run.jsonl" >> "$out/result.txt"
 cat "$out/result.txt"
