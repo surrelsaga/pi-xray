@@ -5,6 +5,7 @@
 - `tasks/<id>.md`: the prompt. Give pi this text and nothing else.
 - `hidden/<id>.test.mjs`: the answer key. pi must never see it.
 - `check.sh <id>`: runs the hidden test and mathjs's own unit tests (about 11 s). `VERBOSE=1` prints the details.
+- `repro/`: recounts the powmod and pipefail numbers without a model. See the main README.
 
 | # | Task | Kind | Based on (mathjs) |
 |---|---|---|---|
@@ -30,7 +31,7 @@ Task 13 is the one exception on the suite: three old tests say `and`, `or` and `
 
 ## For each task
 1. Start clean: `git status --short --ignored` in mathjs must print only `!! node_modules/`.
-2. Run pi with the task text (command in `../../HANDOFF.md`), with `--mode json` saved per task.
+2. Run pi with the task text (command in `run.sh`), with `--mode json` saved per task.
 3. Run `check.sh <id>`.
 4. Save the agent's work, including new files, **before** resetting: `git add -A && git diff --cached b4e83be > <results>/<id>.patch`
 5. Move what pi left in `/tmp` into the results folder (`sweep-tmp.mjs`), so the next task can't see it.

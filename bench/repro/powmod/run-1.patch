@@ -1,0 +1,306 @@
+diff --git a/src/expression/embeddedDocs/embeddedDocs.js b/src/expression/embeddedDocs/embeddedDocs.js
+index 519a18b..8d9cf69 100644
+--- a/src/expression/embeddedDocs/embeddedDocs.js
++++ b/src/expression/embeddedDocs/embeddedDocs.js
+@@ -76,6 +76,7 @@ import { normDocs } from './function/arithmetic/norm.js'
+ import { nthRootDocs } from './function/arithmetic/nthRoot.js'
+ import { nthRootsDocs } from './function/arithmetic/nthRoots.js'
+ import { powDocs } from './function/arithmetic/pow.js'
++import { powmodDocs } from './function/arithmetic/powmod.js'
+ import { roundDocs } from './function/arithmetic/round.js'
+ import { signDocs } from './function/arithmetic/sign.js'
+ import { sqrtDocs } from './function/arithmetic/sqrt.js'
+@@ -410,6 +411,7 @@ export const embeddedDocs = {
+   unaryPlus: unaryPlusDocs,
+   xgcd: xgcdDocs,
+   invmod: invmodDocs,
++  powmod: powmodDocs,
+   num: numDocs,
+   den: denDocs,
+ 
+diff --git a/src/expression/embeddedDocs/function/arithmetic/powmod.js b/src/expression/embeddedDocs/function/arithmetic/powmod.js
+new file mode 100644
+index 0000000..cd75bb1
+--- /dev/null
++++ b/src/expression/embeddedDocs/function/arithmetic/powmod.js
+@@ -0,0 +1,14 @@
++export const powmodDocs = {
++  name: 'powmod',
++  category: 'Arithmetic',
++  syntax: [
++    'powmod(b, e, m)'
++  ],
++  description: 'Calculate the modular power of a value, `b^e mod m`, without computing the full power `b^e`.',
++  examples: [
++    'powmod(10, 58, 531)',
++    'powmod(3, -1, 7)',
++    'powmod(-2, 10, 7)'
++  ],
++  seealso: ['mod', 'invmod', 'pow']
++}
+diff --git a/src/factoriesAny.js b/src/factoriesAny.js
+index b9ed643..6130f30 100644
+--- a/src/factoriesAny.js
++++ b/src/factoriesAny.js
+@@ -58,6 +58,7 @@ export { createSquare } from './function/arithmetic/square.js'
+ export { createSubtract } from './function/arithmetic/subtract.js'
+ export { createXgcd } from './function/arithmetic/xgcd.js'
+ export { createInvmod } from './function/arithmetic/invmod.js'
++export { createPowmod } from './function/arithmetic/powmod.js'
+ export { createDotMultiply } from './function/arithmetic/dotMultiply.js'
+ export { createBitAnd } from './function/bitwise/bitAnd.js'
+ export { createBitNot } from './function/bitwise/bitNot.js'
+diff --git a/src/function/arithmetic/powmod.js b/src/function/arithmetic/powmod.js
+new file mode 100644
+index 0000000..13134bd
+--- /dev/null
++++ b/src/function/arithmetic/powmod.js
+@@ -0,0 +1,146 @@
++import { factory } from '../../utils/factory.js'
++import { isInteger } from '../../utils/number.js'
++
++const name = 'powmod'
++const dependencies = [
++  'typed',
++  'BigNumber',
++  'mod',
++  'invmod'
++]
++
++export const createPowmod = /* #__PURE__ */ factory(name, dependencies, ({ typed, BigNumber, mod, invmod }) => {
++  /**
++   * Calculate the modular power of a number, `b^e mod m`, without computing
++   * the full power `b^e`. Uses modular exponentiation (square-and-multiply),
++   * so the intermediate values stay smaller than the modulus.
++   *
++   * For a positive modulus `m`, the result is in the range `0` to `m - 1`,
++   * also when the base `b` is negative.
++   *
++   * A negative exponent `e` uses the modular multiplicative inverse of `b`
++   * modulo `m`, and throws an error when no inverse exists (i.e. when `b`
++   * and `m` are not coprime).
++   *
++   * Syntax:
++   *
++   *    math.powmod(b, e, m)
++   *
++   * Examples:
++   *
++   *    math.powmod(10, 58, 531)   // returns 1
++   *    math.powmod(3, -1, 7)      // returns 5
++   *
++   * See also:
++   *
++   *    mod, invmod, pow
++   *
++   * History:
++   *
++   *    v15.4  Created
++   *
++   * @param {number | BigNumber | bigint} b  The base, an integer
++   * @param {number | BigNumber | bigint} e  The exponent, an integer
++   * @param {number | BigNumber | bigint} m  The modulus, a non-zero integer
++   * @return {number | BigNumber | bigint} Returns `b^e mod m`, an integer
++   */
++  return typed(name, {
++    'number, number, number': _powmodNumber,
++    'bigint, bigint, bigint': _powmodBigint,
++    'BigNumber, BigNumber, BigNumber': _powmodBigNumber
++  })
++
++  function _checkInteger (value, name) {
++    if (!isInteger(value)) {
++      throw new Error(`powmod: ${name} must be an integer, not ${value}`)
++    }
++  }
++
++  function _hasNoInverse (inv) {
++    // invmod returns NaN (a number) when there is no modular inverse
++    if (typeof inv === 'number') {
++      return Number.isNaN(inv)
++    }
++    if (typeof inv === 'bigint') {
++      return false
++    }
++    return inv.isNaN()
++  }
++
++  function _powmodNumber (b, e, m) {
++    _checkInteger(b, 'base')
++    _checkInteger(e, 'exponent')
++    _checkInteger(m, 'modulus')
++    if (m === 0) {
++      throw new Error('powmod: modulus must be non-zero')
++    }
++    if (e < 0) {
++      const inv = invmod(b, m)
++      if (_hasNoInverse(inv)) {
++        throw new Error(`powmod: no modular inverse for base ${b} modulo ${m}`)
++      }
++      return _powmodNumber(inv, -e, m)
++    }
++    let result = mod(1, m)
++    let base = mod(b, m)
++    while (e > 0) {
++      if (e % 2 !== 0) {
++        result = mod(result * base, m)
++      }
++      base = mod(base * base, m)
++      e = Math.floor(e / 2)
++    }
++    return result
++  }
++
++  function _powmodBigint (b, e, m) {
++    if (m === 0n) {
++      throw new Error('powmod: modulus must be non-zero')
++    }
++    if (e < 0n) {
++      const inv = invmod(b, m)
++      if (_hasNoInverse(inv)) {
++        throw new Error(`powmod: no modular inverse for base ${b} modulo ${m}`)
++      }
++      return _powmodBigint(inv, -e, m)
++    }
++    let result = mod(1n, m)
++    let base = mod(b, m)
++    while (e > 0n) {
++      if (e % 2n !== 0n) {
++        result = mod(result * base, m)
++      }
++      base = mod(base * base, m)
++      e = e / 2n
++    }
++    return result
++  }
++
++  function _powmodBigNumber (b, e, m) {
++    if (!b.isInteger() || !e.isInteger() || !m.isInteger()) {
++      throw new Error('powmod: all arguments must be integers')
++    }
++    if (m.isZero()) {
++      throw new Error('powmod: modulus must be non-zero')
++    }
++    if (e.isNegative()) {
++      const inv = invmod(b, m)
++      if (_hasNoInverse(inv)) {
++        throw new Error(`powmod: no modular inverse for base ${b} modulo ${m}`)
++      }
++      return _powmodBigNumber(inv, e.negated(), m)
++    }
++    const one = new BigNumber(1)
++    const two = new BigNumber(2)
++    let result = mod(one, m)
++    let base = mod(b, m)
++    while (!e.isZero()) {
++      if (!e.mod(two).isZero()) {
++        result = mod(result.mul(base), m)
++      }
++      base = mod(base.mul(base), m)
++      e = e.div(two).floor()
++    }
++    return result
++  }
++})
+diff --git a/test/unit-tests/function/arithmetic/powmod.test.js b/test/unit-tests/function/arithmetic/powmod.test.js
+new file mode 100644
+index 0000000..a727e91
+--- /dev/null
++++ b/test/unit-tests/function/arithmetic/powmod.test.js
+@@ -0,0 +1,75 @@
++// test powmod
++import assert from 'assert'
++
++import math from '../../../../src/defaultInstance.js'
++const { powmod, bignumber, complex } = math
++
++describe('powmod', function () {
++  it('should calculate the modular power of two numbers', function () {
++    assert.strictEqual(powmod(10, 58, 531), 1)
++    assert.strictEqual(powmod(3, -1, 7), 5)
++    assert.strictEqual(powmod(2, 10, 1000), 24)
++    assert.strictEqual(powmod(2, 10, 1000), 24)
++    assert.strictEqual(powmod(7, 0, 5), 1)
++    assert.strictEqual(powmod(7, 0, 1), 0)
++    assert.strictEqual(powmod(0, 0, 7), 1)
++    assert.strictEqual(powmod(0, 5, 7), 0)
++  })
++
++  it('should return a result between 0 and m-1 for a positive modulus, also for negative bases', function () {
++    assert.strictEqual(powmod(-2, 10, 7), 2)
++    assert.strictEqual(powmod(-3, 5, 7), 2)
++    assert.strictEqual(powmod(-7, 3, 13), 8)
++    assert.strictEqual(powmod(-10, 58, 531), 1)
++    assert.strictEqual(powmod(-2, -1, 7), 3) // (-2) mod 7 = 5, and 5^-1 mod 7 = 3
++  })
++
++  it('should calculate powmod for BigNumbers', function () {
++    assert.deepStrictEqual(powmod(bignumber(10), bignumber(58), bignumber(531)), bignumber(1))
++    assert.deepStrictEqual(powmod(bignumber(3), bignumber(-1), bignumber(7)), bignumber(5))
++    assert.deepStrictEqual(powmod(bignumber(12345), bignumber(67890), bignumber(99991)), bignumber(89867))
++  })
++
++  it('should calculate powmod for bigints', function () {
++    assert.strictEqual(powmod(10n, 58n, 531n), 1n)
++    assert.strictEqual(powmod(3n, -1n, 7n), 5n)
++    assert.strictEqual(powmod(12345n, 67890n, 99991n), 89867n)
++    assert.strictEqual(powmod(-2n, 10n, 7n), 2n)
++  })
++
++  it('should throw an error if there is no modular inverse for a negative exponent', function () {
++    assert.throws(function () { powmod(2, -1, 4) }, /no modular inverse/)
++    assert.throws(function () { powmod(2, -1, 4n) }, /no modular inverse/)
++    assert.throws(function () { powmod(bignumber(2), bignumber(-1), bignumber(4)) }, /no modular inverse/)
++  })
++
++  it('should throw an error for a zero modulus', function () {
++    assert.throws(function () { powmod(2, 3, 0) }, /modulus must be non-zero/)
++    assert.throws(function () { powmod(2, 3, 0n) }, /modulus must be non-zero/)
++    assert.throws(function () { powmod(bignumber(2), bignumber(3), bignumber(0)) }, /modulus must be non-zero/)
++  })
++
++  it('should throw an error for non-integers', function () {
++    assert.throws(function () { powmod(2.5, 3, 5) }, /must be an integer/)
++    assert.throws(function () { powmod(2, 3.5, 5) }, /must be an integer/)
++    assert.throws(function () { powmod(2, 3, 5.5) }, /must be an integer/)
++    assert.throws(function () { powmod(2.5, 3, 5n) }, /must be an integer/)
++    assert.throws(function () { powmod(bignumber(2.5), bignumber(3), bignumber(5)) }, /all arguments must be integers/)
++  })
++
++  it('should throw an error for unsupported argument types', function () {
++    assert.throws(function () { powmod(complex(2, 3), 2, 5) }, /Unexpected type of argument/)
++  })
++
++  it('should LaTeX powmod', function () {
++    const expression = math.parse('powmod(2, 3, 5)')
++    assert.strictEqual(expression.toTex(), '\\mathrm{powmod}\\left(2,3,5\\right)')
++  })
++
++  it('should work in the expression parser', function () {
++    assert.strictEqual(math.evaluate('powmod(10, 58, 531)'), 1)
++    assert.strictEqual(math.evaluate('powmod(3, -1, 7)'), 5)
++    assert.strictEqual(math.evaluate('powmod(-2, 10, 7)'), 2)
++    assert.deepStrictEqual(math.evaluate('powmod(bignumber(10), bignumber(58), bignumber(531))'), bignumber(1))
++  })
++})
+diff --git a/types/index.d.ts b/types/index.d.ts
+index 1a8d4e2..1d0da2c 100644
+--- a/types/index.d.ts
++++ b/types/index.d.ts
+@@ -1326,6 +1326,16 @@ export interface MathJsInstance extends MathJsFactory {
+    */
+   xgcd(a: number | BigNumber, b: number | BigNumber): MathArray
+ 
++  /**
++   * Calculate the modular power of a value, `b^e mod m`, without computing
++   * the full power `b^e`.
++   * @param b The base, an integer
++   * @param e The exponent, an integer
++   * @param m The modulus, a non-zero integer
++   * @returns Returns `b^e mod m`, an integer
++   */
++  powmod(b: number | BigNumber, e: number | BigNumber, m: number | BigNumber): number | BigNumber
++
+   /*************************************************************************
+    * Bitwise functions
+    ************************************************************************/
