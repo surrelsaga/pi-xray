@@ -1,5 +1,5 @@
 // pi-xray: trace pi sessions into Sentry as gen_ai.* spans.
-// Run with SENTRY_DSN set. PI_XRAY_CAPTURE=1 also sends prompts, outputs and tool results (demo repo only).
+// Run with SENTRY_DSN set. TRACE_CONTENT=1 also sends prompts, outputs and tool results (demo repo only).
 import { readFile } from "node:fs/promises";
 import { userInfo } from "node:os";
 import { resolve } from "node:path";
@@ -27,6 +27,13 @@ export const json = (v: unknown) => {
     if (s.length <= MAX || max < 100) return s;
   }
 };
+
+// pi's message content in OpenTelemetry's gen_ai format. Sentry shows nothing for pi's own "thinking" and "toolCall" types.
+// Signatures are left out: thinkingSignature repeats the reasoning.
+export const parts = (content: any[]) => content.map((c) =>
+  c.type === "thinking" ? { type: "reasoning", content: c.thinking }
+  : c.type === "toolCall" ? { type: "tool_call", id: c.id, name: c.name, arguments: c.arguments }
+  : c.type === "text" ? { type: "text", content: c.text } : c);
 
 // Over budget: keep the task (first user message) and the newest messages, drop the oldest in between.
 export const recent = (msgs: any[]) => {
@@ -111,7 +118,7 @@ export const editHint = (content: string, oldText: string): string | undefined =
 };
 
 export default function (pi: ExtensionAPI) {
-  const hint = process.env.PI_XRAY_EDIT_HINT === "1"; // off by default
+  const hint = process.env.EDIT_HINT === "1"; // off by default
   if (hint) pi.on("tool_result", async (e, ctx) => {
     const text = e.content.map((c) => (c.type === "text" ? c.text : "")).join("");
     if (e.toolName !== "edit" || !e.isError || !text.includes("must match exactly")) return;
@@ -122,12 +129,12 @@ export default function (pi: ExtensionAPI) {
   });
 
   if (!process.env.SENTRY_DSN) return;
-  const capture = process.env.PI_XRAY_CAPTURE === "1";
+  const capture = process.env.TRACE_CONTENT === "1";
   let prices: Record<string, any> = {};
   let agent: Sentry.Span | undefined, chat: Sentry.Span | undefined;
   const tools = new Map<string, Sentry.Span>();
   const base = (ctx: any) => ({ "gen_ai.agent.name": "pi", "gen_ai.conversation.id": ctx.sessionManager.getSessionId(), "pi_xray.edit_hint": hint ? "on" : "off",
-    ...(process.env.PI_XRAY_TASK ? { "pi_xray.task": process.env.PI_XRAY_TASK } : {}) });
+    ...(process.env.TRACE_LABEL ? { "pi_xray.task": process.env.TRACE_LABEL } : {}) });
 
   pi.on("session_start", async () => {
     if (!Sentry.isInitialized())
@@ -173,7 +180,7 @@ export default function (pi: ExtensionAPI) {
       "gen_ai.usage.reasoning.output_tokens": u.reasoning,
       "gen_ai.usage.total_tokens": u.totalTokens,
       "gen_ai.cost.total_tokens": u.cost?.total || shadow, // real cost if pi has one, else shadow cost
-      ...(capture ? { "gen_ai.output.messages": json([{ role: "assistant", content: m.content }]) } : {}),
+      ...(capture ? { "gen_ai.output.messages": json([{ role: "assistant", parts: parts(m.content) }]) } : {}),
     });
     if (m.stopReason === "error") chat.setStatus({ code: 2, message: scrub(String(m.errorMessage)).slice(0, 200) });
     chat.end();

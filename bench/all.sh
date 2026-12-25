@@ -2,7 +2,7 @@
 # Usage: bench/all.sh <task-id>...
 # Runs tasks one at a time. A session that ends in a provider error goes to results/trial and is retried once at the end.
 here=$(cd "$(dirname "$0")" && pwd); res=$here/../../results; set_=${SENTRY_ENVIRONMENT:-baseline}
-repo=${MATHJS:-/Users/Shared/pi-bench/mathjs}
+repo=${MATHJS:-/Users/Shared/work/mathjs}
 queue=("$@"); retried=" "; streak=0
 while [ ${#queue[@]} -gt 0 ]; do
   id=${queue[0]}; queue=("${queue[@]:1}"); out=$res/$set_/$id

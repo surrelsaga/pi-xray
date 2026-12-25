@@ -21,7 +21,7 @@ assert.match(editHint('one\ntwo\nthree\nfour\nfive', 'one\ntwo\nfour\nfive'), /l
 assert.match(editHint('one line\ntwo lines', 'one line\ntwo lines\nx'), /file: \(end of file\)/)
 
 // Through pi's event: off by default; the original error stays, only an extra text is added; other errors are left alone.
-const load = on => { delete process.env.SENTRY_DSN; process.env.PI_XRAY_EDIT_HINT = on; const h = {}; register({ on: (n, f) => { h[n] = f } }); return h.tool_result }
+const load = on => { delete process.env.SENTRY_DSN; process.env.EDIT_HINT = on; const h = {}; register({ on: (n, f) => { h[n] = f } }); return h.tool_result }
 assert.strictEqual(load('0'), undefined)
 const cwd = mkdtempSync(tmpdir() + '/hint-'), { file, oldText } = real('12'); writeFileSync(cwd + '/f.js', file)
 const event = text => ({ toolName: 'edit', isError: true, content: [{ type: 'text', text }], input: { path: 'f.js', edits: [{ oldText: 'x' }, { oldText }] } })

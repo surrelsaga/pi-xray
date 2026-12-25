@@ -2,7 +2,7 @@
 # Usage: bench/check.sh <task-id> [mathjs-dir]
 # Runs the hidden test and mathjs's own unit tests against the current state of mathjs.
 here=$(cd "$(dirname "$0")" && pwd)
-repo=${2:-/Users/Shared/pi-bench/mathjs}
+repo=${2:-/Users/Shared/work/mathjs}
 [ -f "$here/hidden/$1.test.mjs" ] || { echo "unknown task: $1"; exit 2; }
 cd "$repo" || exit 2
 h=$(node_modules/.bin/mocha "$here/hidden/$1.test.mjs" 2>&1); hs=$?

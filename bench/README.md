@@ -1,6 +1,6 @@
 # Bench: 15 mathjs tasks
 
-- Workload: `/Users/Shared/pi-bench/mathjs`, v15.3.0, commit `b4e83be`. A neutral path, because pi types absolute paths into the traces.
+- Workload: `/Users/Shared/work/mathjs`, v15.3.0, commit `b4e83be`. A neutral path, because pi types absolute paths into the traces.
 - `run.sh <id>`: does everything under "For each task" for one task.
 - `tasks/<id>.md`: the prompt. Give pi this text and nothing else.
 - `hidden/<id>.test.mjs`: the answer key. pi must never see it.
@@ -43,8 +43,9 @@ Record per task: conversation ID, hidden result, suite result, and pi's final me
 - `SENTRY_ENVIRONMENT` names the run set (default `baseline`). It tags every span and picks the folder, `results/<name>/`. Example for an "after" run: `SENTRY_ENVIRONMENT=after-fix1 bench/run.sh <id>`.
 - A pi session is stopped after 30 minutes. Its work is still checked and saved, and `result.txt` says "timed out".
 - `all.sh <id>...` runs several tasks one at a time. It sets provider failures (errors, or 5 silent minutes while waiting for the model) aside in `results/trial/` and retries them once at the end.
-- `PI_XRAY_EDIT_HINT=1` adds the edit hint to rejected edits (off by default). Every span has `pi_xray.edit_hint` = `on` or `off`.
-- Every span also has the task ID in `pi_xray.task`.
+- `EDIT_HINT=1` adds the edit hint to rejected edits (off by default). Every span has `pi_xray.edit_hint` = `on` or `off`.
+- Every span also has the task ID in `pi_xray.task` (set through `TRACE_LABEL`).
+- `extension/clean-env.ts` gives pi's commands a short list of environment variables: no API key, no Sentry settings, no git name or email. The variable names and the folder say nothing about a test. It is not a sandbox: pi can still read files.
 
 ## Rules
 - Same model and same prompts for every run. Don't edit a task once the baseline has started.

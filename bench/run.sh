@@ -3,7 +3,7 @@
 # SENTRY_ENVIRONMENT names the run set (default: baseline). It tags the traces and picks the results folder.
 # One traced pi session on one task: run pi, check, save the patch, reset mathjs.
 here=$(cd "$(dirname "$0")" && pwd)
-id=$1; repo=${MATHJS:-/Users/Shared/pi-bench/mathjs}; base=b4e83be # neutral path: pi types it, so it ends up in the traces
+id=$1; repo=${MATHJS:-/Users/Shared/work/mathjs}; base=b4e83be # neutral path: pi types it, so it ends up in the traces
 limit=${LIMIT:-1800} stall=${STALL:-300} # seconds: whole pi session / silence while waiting for the model
 env=${SENTRY_ENVIRONMENT:-baseline}
 model=${MODEL:-nvidia/nemotron-3.5-super-vl:free}
@@ -17,9 +17,9 @@ mkdir -p "$out" && out=$(cd "$out" && pwd) || exit 2
 touch "$out/.start"
 
 ( set -a; . "$here/../.env"; set +a
-  SENTRY_ENVIRONMENT=$env PI_XRAY_TASK=$id PI_XRAY_CAPTURE=1 exec pi -p --mode json --provider openrouter --model "$model" \
+  SENTRY_ENVIRONMENT=$env TRACE_LABEL=$id TRACE_CONTENT=1 exec pi -p --mode json --provider openrouter --model "$model" \
     --no-skills --no-extensions --no-prompt-templates --no-context-files \
-    -e "$here/../extension/index.ts" "$(cat "$here/tasks/$id.md")" </dev/null >"$out/run.jsonl" 2>"$out/stderr.log" ) & pid=$!
+    -e "$here/../extension/index.ts" -e "$here/../extension/clean-env.ts" "$(cat "$here/tasks/$id.md")" </dev/null >"$out/run.jsonl" 2>"$out/stderr.log" ) & pid=$!
 start=$SECONDS; late=
 while kill -0 $pid 2>/dev/null; do
   [ $((SECONDS - start)) -ge $limit ] && late=" (timed out after ${limit}s)"
