@@ -31,7 +31,7 @@ Environment variables, all off by default.
 | Variable | What it does |
 |---|---|
 | `TRACE_CONTENT=1` | Also sends prompts, reasoning, replies and tool results. See the next section. |
-| `SHELL_PIPEFAIL=1` | `npm test \| tail` counts as failed when the tests fail, not only when `tail` does. |
+| `SHELL_PIPEFAIL=1` | `npm test \| tail` counts as failed when the tests fail, not only when `tail` does. Side effect: `grep x file \| head` that finds nothing also counts as failed. In one session that was 13 of 19 errors. |
 | `FINAL_QUESTION=1` | When pi would stop, asks it once what it knows is incomplete. One extra model call. |
 | `EDIT_HINT=1` | Adds the closest match to the error when an edit is rejected. It didn't help in our test. |
 | `TRACE_LABEL=name` | Tags every span with `pi_xray.task`. |
