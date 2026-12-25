@@ -17,52 +17,35 @@ Here I asked pi if anything was incomplete. Its reasoning names a problem. Its a
 
 ## Run it
 
-You need Node, [pi](https://github.com/earendil-works/pi) with a model set up, and a Sentry project. Tested with pi 1.10.0 on macOS.
+You need [pi](https://github.com/earendil-works/pi) with a model set up, and a [Sentry](https://sentry.io) project. Tested with pi 1.10.0 on macOS.
 
-1. Get pi-xray:
-
-```sh
-npm install -g @earendil-works/pi-coding-agent   # skip if you have pi
-git clone https://github.com/surrelsaga/pi-xray && cd pi-xray
-(cd extension && npm install)
-export PI_XRAY="$PWD/extension"
-```
-
-2. Start pi in your own project, with your Sentry project's DSN:
+1. Add pi-xray to pi (once):
 
 ```sh
-cd /path/to/your-project
-export SENTRY_DSN="your DSN"
-pi -e "$PI_XRAY/index.ts" -e "$PI_XRAY/clean-env.ts"
+pi install git:github.com/surrelsaga/pi-xray
 ```
 
-3. Give pi a task, then open **Explore > Agents > Conversations** in Sentry. One pi session is one conversation.
+2. Set these two variables, for example in your `~/.zshrc`:
 
-No Sentry? Leave `SENTRY_DSN` empty. Nothing is sent to Sentry, and the warning still works.
+```sh
+export SENTRY_DSN="your DSN"   # from your Sentry project settings
+export TRACE_CONTENT=1         # also send the conversation text, see below
+```
 
-## Settings
+3. Use pi like you always do. Your sessions show up in Sentry under **Explore > Agents > Conversations**.
 
-Environment variables. All optional and off by default.
-
-| Variable | What it does |
-|---|---|
-| `TRACE_CONTENT=1` | Also sends prompts, reasoning, replies and tool results to Sentry. |
-| `SHELL_PIPEFAIL=1` | `npm test \| tail` counts as failed when the tests fail. A `grep \| head` that finds nothing then counts as failed too. |
-| `FINAL_QUESTION=1` | Asks pi once, before it stops, what is incomplete. One extra model call. |
-| `EDIT_HINT=1` | Shows pi the closest match when an edit is rejected. It didn't help in my test. |
-| `TRACE_LABEL=name` | Adds a label to every span (`pi_xray.task`). |
-| `SENTRY_ENVIRONMENT=name` | Sentry's own setting, to keep groups of runs apart. |
-
-`clean-env.ts` hides your API keys and other environment variables from the commands pi runs. `SHELL_PIPEFAIL` needs it.
+To remove it: `pi remove git:github.com/surrelsaga/pi-xray`
 
 ## What goes to Sentry
 
-| When | What |
+| | What is sent |
 |---|---|
-| Always | Model, tokens, cost, time, errors, and tool arguments: the commands pi runs, file paths and **the code it writes** |
-| Only with `TRACE_CONTENT=1` | Prompts, reasoning, replies, file contents and command output |
+| Always | Model, tokens, cost, time, errors, the commands pi runs and **the code it writes** |
+| With `TRACE_CONTENT=1` | Also your prompts, pi's reasoning and replies, file contents and command output |
 
-Your computer username is replaced with `user`. Nothing else is filtered, so a key inside a command or file is sent as it is.
+Without `TRACE_CONTENT` you still get tokens, cost and errors, but you can't read the conversation in Sentry. Turn it on only for code you may share: apart from your computer username, nothing is filtered, not even keys.
+
+Without `SENTRY_DSN` nothing goes to Sentry, and the warning below still works.
 
 ## The warning
 
@@ -91,8 +74,8 @@ You should see 969 of 1,000 results wrong in 8 of the 10 runs, and failing tests
 
 ## What's in the repo
 
-- `extension/`: the extension. To test it: `for f in extension/*.check.mjs; do node "$f" || break; done`
-- `bench/`: the 15 mathjs tasks, their hidden tests and the runner. See [bench/README.md](bench/README.md).
+- `extension/`: the extension. To test it: `npm install && for f in extension/*.check.mjs; do node "$f" || break; done`
+- `bench/`: the 15 mathjs tasks, their hidden tests, the runner, and the extra switches I tested (like pipefail). You don't need it to use pi-xray. See [bench/README.md](bench/README.md).
 
 ## Good to know
 
