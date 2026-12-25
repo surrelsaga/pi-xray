@@ -117,6 +117,13 @@ export const editHint = (content: string, oldText: string): string | undefined =
   ].join("\n");
 };
 
+// --- Accepted limits: paragraphs of pi's reasoning where it accepts a known problem ("inherent", "acceptable") ---
+// A plain text rule, no model call. It shows a person where to look: it also flags harmless paragraphs and can miss real ones.
+const ACCEPTS = /\b(inherent|acceptable|good enough|(?:a |known )limitation|over-?engineer|(?:not|n't|never) (?:be )?(?:required|require|worry|covered|cover|mention)|edge case not|out of scope|assume (?:the )?tests?|tests? (?:will|likely|probably)|only (?:covers?|handles?|applies))\b/i;
+const LIMIT = /\b(precision|exact|overflow|lossy|lose|loss|incorrect|wrong|inconsisten\w*|incomplete|bypass\w*|would(?:n't| not| still)|won't|0-based|zero-based|fails?|break\w*|limit\w*|uneasy|concern\w*)\b/i;
+export const acceptedLimits = (reasoning: string) =>
+  reasoning.split(/\n\s*\n/).filter((p) => ACCEPTS.test(p) && LIMIT.test(p)).map((p) => p.replace(/\s+/g, " ").trim());
+
 // FINAL_QUESTION=1 asks this once, when pi would stop. Fixed before any test, so don't tune it to the results.
 export const QUESTION = "Before you finish: is there anything about this change that you know is incomplete, inconsistent or untested and haven't told me? If so, list it briefly. If not, say so. Don't change any files.";
 
@@ -132,15 +139,32 @@ export default function (pi: ExtensionAPI) {
   });
 
   const ask = process.env.FINAL_QUESTION === "1"; // off by default
-  let asked = false, stop = "";
+  let asked = false, answering = false, stop = "";
   if (ask) {
     pi.on("message_end", (e) => { if (e.message.role === "assistant") stop = e.message.stopReason; });
     pi.on("agent_before_settle", (e) => {
       if (asked || stop !== "stop") return; // once per session; not after an error, an abort or a cut-off reply
-      asked = true;
+      asked = answering = true;
       return { entries: [...e.entries, { type: "custom_message" as const, customType: "final-question", content: QUESTION, display: true }], continue: true };
     });
   }
+
+  // Works without Sentry too. Calls are counted per session, like the chat spans.
+  let calls = 0, limits: string[] = [], found: [number, string][] = [];
+  pi.on("before_agent_start", () => { found = []; answering = false; }); // what pi thinks about our own question doesn't count
+  pi.on("message_end", (e) => {
+    if (e.message.role !== "assistant") return;
+    calls++;
+    limits = answering ? [] : (e.message.content ?? []).flatMap((c) => (c.type === "thinking" ? acceptedLimits(c.thinking) : []));
+    found.push(...limits.map((p): [number, string] => [calls, p]));
+  });
+  pi.on("agent_settled", (_, ctx) => {
+    if (!found.length) return;
+    const text = `pi-xray: pi accepted a possible limit in its reasoning (${found.length}). Check these before you trust the result:\n`
+      + found.map(([call, p]) => `  [call ${call}] ${p}`).join("\n");
+    if (ctx.hasUI) ctx.ui.notify(text, "warning"); else console.error(text);
+    found = [];
+  });
 
   if (!process.env.SENTRY_DSN) return;
   const capture = process.env.TRACE_CONTENT === "1";
@@ -196,6 +220,7 @@ export default function (pi: ExtensionAPI) {
       "gen_ai.usage.total_tokens": u.totalTokens,
       "gen_ai.cost.total_tokens": u.cost?.total || shadow, // real cost if pi has one, else shadow cost
       ...(capture ? { "gen_ai.output.messages": json([{ role: "assistant", parts: parts(m.content) }]) } : {}),
+      ...(limits.length ? { "pi_xray.accepted_limit": true, "pi_xray.accepted_limit.count": limits.length, ...(capture ? { "pi_xray.accepted_limit.text": json(limits) } : {}) } : {}),
     });
     if (m.stopReason === "error") chat.setStatus({ code: 2, message: scrub(String(m.errorMessage)).slice(0, 200) });
     chat.end();

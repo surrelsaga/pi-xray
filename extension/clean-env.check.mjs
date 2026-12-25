@@ -79,7 +79,7 @@ assert.equal(new Set(ask.spans.map(s => at(s, 'gen_ai.conversation.id'))).size, 
 assert.equal(ask.spans.filter(s => at(s, 'gen_ai.operation.name') === 'invoke_agent').length, 1)
 const answer = ask.spans.find(s => at(s, 'gen_ai.output.messages')?.includes('done 3'))
 assert.ok(at(answer, 'gen_ai.input.messages').includes(QUESTION)); assert.equal(at(answer, 'pi_xray.final_question'), 'on')
-const settle = stopReason => { process.env.FINAL_QUESTION = '1'; delete process.env.SENTRY_DSN; const h = {}; register({ on: (n, f) => { h[n] = f } })
+const settle = stopReason => { process.env.FINAL_QUESTION = '1'; delete process.env.SENTRY_DSN; const h = {}; register({ on: (n, f) => { const g = h[n]; h[n] = (...a) => { g?.(...a); return f(...a) } } }) // like pi: every handler runs
   h.message_end({ message: { role: 'assistant', stopReason } }); return [1, 2].map(() => !!h.agent_before_settle({ entries: [] })) }
 assert.deepEqual(['stop', 'error', 'aborted', 'length'].map(settle), [[true, false], [false, false], [false, false], [false, false]])
 console.log('ok, the command saw:', names.join(' '))
