@@ -99,3 +99,7 @@ You should see 969 of 1,000 results wrong in 8 of the 10 runs, and failing tests
 - I tested one model (Nemotron 3.5 Super VL) on one codebase (mathjs).
 - The warning needs a model that shows its reasoning, in English.
 - At startup it downloads OpenRouter's public price list, to estimate the cost of free models.
+
+## License
+
+MIT. See [LICENSE](LICENSE). The patches in `bench/repro/powmod/` change [mathjs](https://github.com/josdejong/mathjs) code, which is Apache 2.0.
