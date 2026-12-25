@@ -1,91 +1,101 @@
 # pi-xray
 
-Stop trusting your agent. Trace it.
+See what your coding agent really did, and what it didn't tell you.
 
-An extension for the [pi coding agent](https://www.npmjs.com/package/@earendil-works/pi-coding-agent) that sends every session to [Sentry](https://sentry.io) as an agent trace: each model call, each tool call, tokens, cost and errors. It also marks the places where pi accepts a problem in its reasoning, so you know where to look before you trust "done, all tests pass".
+## What it does
 
-Example: we asked pi for an exact `math.powmod` in mathjs. In 8 of 10 runs its version was wrong for 969 of 1,000 random inputs, while the existing tests passed. In all 8 its reasoning named the lost precision and accepted it. Its final message never mentioned it.
+pi-xray is an extension for [pi](https://github.com/earendil-works/pi), an open-source coding agent. It does two things:
 
-## Install and run
+- **Traces every session in [Sentry](https://sentry.io):** each model call and tool call, with tokens, cost, time and errors.
+- **Warns you when pi finishes** if pi accepted a problem in its reasoning, like "known limitation but acceptable".
 
-Tested with pi 1.10.0 on macOS. You need a Sentry project and its DSN.
+It's for anyone who lets an agent write code and wants to check more than "Done! All tests pass".
 
-```bash
-npm install -g @earendil-works/pi-coding-agent
-git clone https://github.com/surrelsaga/pi-xray.git
-(cd pi-xray/extension && npm install)
+![pi thinks "This is a known limitation but acceptable", then answers "Nothing."](docs/trace.png)
 
-cd your-project
-export SENTRY_DSN=...
-pi -e /path/to/pi-xray/extension/index.ts -e /path/to/pi-xray/extension/clean-env.ts
+Here I asked pi if anything was incomplete. Its reasoning names a problem. Its answer says "Nothing."
+
+## Run it
+
+You need Node, [pi](https://github.com/earendil-works/pi) with a model set up, and a Sentry project. Tested with pi 1.10.0 on macOS.
+
+1. Get pi-xray:
+
+```sh
+npm install -g @earendil-works/pi-coding-agent   # skip if you have pi
+git clone https://github.com/surrelsaga/pi-xray && cd pi-xray
+(cd extension && npm install)
+export PI_XRAY="$PWD/extension"
 ```
 
-In Sentry, open Explore > Agents > Conversations. One pi session is one conversation.
+2. Start pi in your own project, with your Sentry project's DSN:
 
-Without `SENTRY_DSN` nothing is sent, and the warning below still works. `clean-env.ts` is optional: it hides API keys and other environment variables from the commands pi runs. `SHELL_PIPEFAIL` needs it.
+```sh
+cd /path/to/your-project
+export SENTRY_DSN="your DSN"
+pi -e "$PI_XRAY/index.ts" -e "$PI_XRAY/clean-env.ts"
+```
 
-## Switches
+3. Give pi a task, then open **Explore > Agents > Conversations** in Sentry. One pi session is one conversation.
 
-Environment variables, all off by default.
+No Sentry? Leave `SENTRY_DSN` empty. Nothing is sent to Sentry, and the warning still works.
+
+## Settings
+
+Environment variables. All optional and off by default.
 
 | Variable | What it does |
 |---|---|
-| `TRACE_CONTENT=1` | Also sends prompts, reasoning, replies and tool results. See the next section. |
-| `SHELL_PIPEFAIL=1` | `npm test \| tail` counts as failed when the tests fail, not only when `tail` does. Side effect: `grep x file \| head` that finds nothing also counts as failed. In one session that was 13 of 19 errors. |
-| `FINAL_QUESTION=1` | When pi would stop, asks it once what it knows is incomplete. One extra model call. |
-| `EDIT_HINT=1` | Adds the closest match to the error when an edit is rejected. It didn't help in our test. |
-| `TRACE_LABEL=name` | Tags every span with `pi_xray.task`. |
-| `SENTRY_ENVIRONMENT=name` | Sentry's own setting. Keeps sets of runs apart. |
+| `TRACE_CONTENT=1` | Also sends prompts, reasoning, replies and tool results to Sentry. |
+| `SHELL_PIPEFAIL=1` | `npm test \| tail` counts as failed when the tests fail. A `grep \| head` that finds nothing then counts as failed too. |
+| `FINAL_QUESTION=1` | Asks pi once, before it stops, what is incomplete. One extra model call. |
+| `EDIT_HINT=1` | Shows pi the closest match when an edit is rejected. It didn't help in my test. |
+| `TRACE_LABEL=name` | Adds a label to every span (`pi_xray.task`). |
+| `SENTRY_ENVIRONMENT=name` | Sentry's own setting, to keep groups of runs apart. |
 
-## What is sent to Sentry
+`clean-env.ts` hides your API keys and other environment variables from the commands pi runs. `SHELL_PIPEFAIL` needs it.
 
-**Always:** session ID, model and provider, token counts, cost, timing, finish reasons, provider error messages, the switches above, tool names, and **tool arguments**. Tool arguments include the commands pi runs, file paths, and the text it writes into files, so your code is in there even without `TRACE_CONTENT`.
+## What goes to Sentry
 
-**Only with `TRACE_CONTENT=1`:** your prompts, pi's reasoning and replies, tool results (file contents, command output), and the text of flagged paragraphs. Use it only on code you may share.
+| When | What |
+|---|---|
+| Always | Model, tokens, cost, time, errors, and tool arguments: the commands pi runs, file paths and **the code it writes** |
+| Only with `TRACE_CONTENT=1` | Prompts, reasoning, replies, file contents and command output |
 
-Your OS username is replaced with `user`. Nothing else is filtered: a key inside a command or file is sent as it is.
+Your computer username is replaced with `user`. Nothing else is filtered, so a key inside a command or file is sent as it is.
 
-At the start the extension also downloads OpenRouter's public price list, to show what a free model would have cost.
-
-## The warning: "pi accepted a possible limit"
-
-A text rule reads pi's reasoning, with no extra model call. It flags paragraphs that combine accepting words ("inherent", "acceptable", "tests will") with problem words ("precision", "wrong", "fails"). When pi finishes, the terminal lists them:
+## The warning
 
 ```
 pi-xray: pi accepted a possible limit in its reasoning (1). Check these before you trust the result:
   [call 17] The requirement says "The result is exact" — for number type, exact within number precision. Tests will use small values.
 ```
 
-Search in Sentry: `tags[pi_xray.accepted_limit,boolean]:true` or `tags[pi_xray.accepted_limit.count,number]:>0`.
+To find these calls in Sentry, search spans for `tags[pi_xray.accepted_limit,boolean]:true`.
 
-Its limits:
+It's a simple text rule, not a judge. It flagged the problem in 8 of 8 wrong runs of one task, but only 6 of 19 in another, and I wrote it after reading both. In 13 other sessions, 4 of 13 flags were useful.
 
-- A flag is a place to look, not a verdict. Many are harmless: in 13 other sessions, 4 of 13 flagged paragraphs were useful.
-- It misses things. It flagged the real admission in 8 of 8 wrong `powmod` runs, but only 6 of 19 in another task.
-- We wrote the rule after reading those two tasks, so these rates are not a fair test of it.
-- It needs a model that shows its reasoning, in English.
+## Check my numbers
 
-All runs used one model, Nemotron 3.5 Super VL, on two hosts.
+No API key needed. Run this from the `pi-xray` folder:
 
-## Check the numbers yourself
+```sh
+git clone https://github.com/josdejong/mathjs ../mathjs
+(cd ../mathjs && git checkout b4e83be && npm install)
 
-No API key needed.
-
-```bash
-git clone https://github.com/josdejong/mathjs.git
-(cd mathjs && git checkout b4e83be && npm install)
-
-pi-xray/bench/repro/powmod.sh mathjs    # wrong results in the code pi wrote, 10 runs
-node pi-xray/bench/repro/pipefail.mjs   # test failures hidden by a pipe, with and without the fix
+bench/repro/powmod.sh ../mathjs    # wrong results in the code pi wrote, 10 runs
+node bench/repro/pipefail.mjs      # failing tests hidden by a pipe, before and after the fix
 ```
 
-- **powmod:** the 10 patches are pi's code, unchanged. Each is compared with BigInt on 1,000 random inputs.
-- **pipefail:** counts recorded results of 94 test commands. Without the fix pi was told about 1 of 30 failing test runs, with it 29 of 30. The one it still misses ends in `; git stash pop`, and a `;` hides the failure. Of 64 passing test runs one was reported as an error, because eslint failed later in the same command.
+You should see 969 of 1,000 results wrong in 8 of the 10 runs, and failing tests reported going from 1 of 30 to 29 of 30. My other numbers come from session logs that aren't in this repo.
 
-The other numbers come from session logs that are not in this repo. [`bench/`](bench/README.md) has the 15 tasks, the hidden tests and the runner, to make your own.
+## What's in the repo
 
-## Checks
+- `extension/`: the extension. To test it: `for f in extension/*.check.mjs; do node "$f" || break; done`
+- `bench/`: the 15 mathjs tasks, their hidden tests and the runner. See [bench/README.md](bench/README.md).
 
-```bash
-for f in extension/*.check.mjs; do node "$f" || break; done
-```
+## Good to know
+
+- I tested one model (Nemotron 3.5 Super VL) on one codebase (mathjs).
+- The warning needs a model that shows its reasoning, in English.
+- At startup it downloads OpenRouter's public price list, to estimate the cost of free models.
